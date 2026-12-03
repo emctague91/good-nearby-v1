@@ -72,7 +72,7 @@ export default async function handler(request) {
     // Filter and paginate in Postgres before returning results. This prevents
     // category/text searches from silently missing matches beyond an alphabetic
     // first-page cap as the directory grows.
-    const rows = await db.sql\`
+    const rows = await db.sql`
       SELECT
         p.id, p.name, p.category, p.subcategory, p.description,
         p.address, p.city, p.state, p.postal_code, p.managing_authority,
@@ -84,21 +84,21 @@ export default async function handler(request) {
       FROM places p
       LEFT JOIN neighborhoods n ON n.id = p.neighborhood_id
       WHERE p.published = TRUE
-        AND (\${category}::text IS NULL OR p.category = \${category})
-        AND (\${categoriesCsv}::text IS NULL OR p.category = ANY(string_to_array(\${categoriesCsv}, ',')))
-        AND (\${neighborhood}::text IS NULL OR n.name = \${neighborhood})
+        AND (${category}::text IS NULL OR p.category = ${category})
+        AND (${categoriesCsv}::text IS NULL OR p.category = ANY(string_to_array(${categoriesCsv}, ',')))
+        AND (${neighborhood}::text IS NULL OR n.name = ${neighborhood})
         AND (
-          \${query}::text IS NULL
+          ${query}::text IS NULL
           OR POSITION(
-            \${query} IN LOWER(CONCAT_WS(
+            ${query} IN LOWER(CONCAT_WS(
               ' ', p.name, p.category, p.subcategory, p.description,
               p.address, n.name, array_to_string(p.experience_tags, ' ')
             ))
           ) > 0
         )
       ORDER BY p.name
-      LIMIT \${limit + 1} OFFSET \${offset}
-    \`;
+      LIMIT ${limit + 1} OFFSET ${offset}
+    `;
 
     const hasMore = rows.length > limit;
     const pageRows = rows.slice(0, limit);
