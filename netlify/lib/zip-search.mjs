@@ -1,7 +1,7 @@
 // Distance tiers for ZIP and device-location search (miles).
 export const NEARBY_MAX_MILES = 3;
 export const REGIONAL_MAX_MILES = 10;
-export const ZIP_PATTERN = /^\\d{5}$/;
+export const ZIP_PATTERN = /^\d{5}$/;
 
 export function haversineMiles(lat1, lon1, lat2, lon2) {
   const toRad = (deg) => (deg * Math.PI) / 180;
