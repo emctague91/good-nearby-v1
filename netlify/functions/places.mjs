@@ -1,5 +1,5 @@
 import { getDatabase } from "@netlify/database";
-import { NEARBY_MAX_MILES, REGIONAL_MAX_MILES, ZIP_PATTERN, rankByZip } from "../lib/zip-search.mjs";
+import { NEARBY_MAX_MILES, REGIONAL_MAX_MILES, ZIP_PATTERN, rankByCoordinates, rankByZip } from "../lib/zip-search.mjs";
 
 const db = getDatabase();
 
@@ -17,9 +17,18 @@ export default async function handler(request) {
     const neighborhood = url.searchParams.get("neighborhood");
     const query = url.searchParams.get("q")?.trim().toLowerCase();
     const zip = url.searchParams.get("zip")?.trim();
+    const latParam = url.searchParams.get("lat");
+    const lngParam = url.searchParams.get("lng");
+    const hasCoordinates = latParam !== null || lngParam !== null;
 
     if (zip !== undefined && !ZIP_PATTERN.test(zip)) {
       return Response.json({ error: "zip must be a 5-digit ZIP code." }, { status: 400 });
+    }
+    if (hasCoordinates && (latParam === null || lngParam === null)) {
+      return Response.json({ error: "Both lat and lng are required for location search." }, { status: 400 });
+    }
+    if (zip && hasCoordinates) {
+      return Response.json({ error: "Search by ZIP or coordinates, not both." }, { status: 400 });
     }
 
     let center = null;
@@ -32,6 +41,14 @@ export default async function handler(request) {
         });
       }
       center = { latitude: zipRow.latitude, longitude: zipRow.longitude };
+    } else if (hasCoordinates) {
+      const latitude = Number(latParam);
+      const longitude = Number(lngParam);
+      if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+          !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+        return Response.json({ error: "Valid latitude and longitude are required." }, { status: 400 });
+      }
+      center = { latitude, longitude };
     }
 
     // Keep the public API restricted to records explicitly reviewed for publication.
@@ -71,18 +88,25 @@ export default async function handler(request) {
 
     // Only records reviewed as VERIFIED may be presented as verified dog access.
     const withVerification = filtered.map((place) => ({ ...place, verified: place.access_confidence === "VERIFIED" }));
-    const data = center ? rankByZip(withVerification, zip, center) : withVerification;
+    const data = !center ? withVerification :
+      zip ? rankByZip(withVerification, zip, center) :
+        rankByCoordinates(withVerification, center);
 
     return Response.json({
       data,
       meta: {
         count: data.length,
         limit: 250,
-        ...(center && {
+        ...(zip && {
           zip,
           zip_found: true,
           center,
           tiers: { IN: "same ZIP code", NEARBY: `within ${NEARBY_MAX_MILES} mi`, REGIONAL: `${NEARBY_MAX_MILES}–${REGIONAL_MAX_MILES} mi` },
+        }),
+        ...(hasCoordinates && {
+          location_found: true,
+          center,
+          tiers: { NEARBY: `within ${NEARBY_MAX_MILES} mi`, REGIONAL: `${NEARBY_MAX_MILES}–${REGIONAL_MAX_MILES} mi` },
         }),
       },
     }, {
