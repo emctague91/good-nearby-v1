@@ -108,23 +108,23 @@ async function renderTextPlaces(append=false){
  const params=new URLSearchParams({limit:"50",offset:append?String(textOffset):"0"});
  if(q)params.set("q",q.toLowerCase());
  if(categories&&categories.length)params.set("categories",categories.join(","));
- $("resultsTitle").textContent=q?\`Results for “\${query}”\`:active==="All"?"Good stuff nearby":\`\${active} near you\`;
- if(!append){textOffset=0;textRows=[];$("placeCards").innerHTML=\`<div class="card"><h3>Finding published places…</h3><p class="desc">Searching the Good Nearby directory.</p></div>\`}
+ $("resultsTitle").textContent=q?`Results for “${query}”`:active==="All"?"Good stuff nearby":`${active} near you`;
+ if(!append){textOffset=0;textRows=[];$("placeCards").innerHTML=`<div class="card"><h3>Finding published places…</h3><p class="desc">Searching the Good Nearby directory.</p></div>`}
  else {const more=$("loadMorePlaces");if(more){more.disabled=true;more.textContent="LOADING…"}}
  try{
-  const r=await fetch(\`/api/places?\${params.toString()}\`),j=await r.json();
+  const r=await fetch(`/api/places?${params.toString()}`),j=await r.json();
   if(!r.ok)throw new Error(j.error||"Search failed");
   if(req!==textRequest)return;
   const next=(j.data||[]).map(p=>({...p,api:true}));
   textRows=append?[...textRows,...next]:next;
   textOffset=Number(j.meta?.offset??(append?textOffset:0))+next.length;
   const hasMore=Boolean(j.meta?.has_more);
-  const empty=\`<div class="card"><h3>No published matches yet</h3><p class="desc">We don't have a published listing matching this search. Try another category or search term.</p></div>\`;
-  $("placeCards").innerHTML=(textRows.map(p=>placeCard(p)).join("")||empty)+(hasMore?\`<button id="loadMorePlaces" class="primary full">LOAD MORE PLACES</button>\`:"");
+  const empty=`<div class="card"><h3>No published matches yet</h3><p class="desc">We don't have a published listing matching this search. Try another category or search term.</p></div>`;
+  $("placeCards").innerHTML=(textRows.map(p=>placeCard(p)).join("")||empty)+(hasMore?`<button id="loadMorePlaces" class="primary full">LOAD MORE PLACES</button>`:"");
   bindCardButtons();
   const more=$("loadMorePlaces");if(more)more.onclick=()=>renderTextPlaces(true);
  }catch(e){
-  if(req===textRequest)$("placeCards").innerHTML=\`<div class="card"><h3>Search is unavailable right now</h3><p class="desc">We couldn't load published directory records. Please try again shortly.</p></div>\`;
+  if(req===textRequest)$("placeCards").innerHTML=`<div class="card"><h3>Search is unavailable right now</h3><p class="desc">We couldn't load published directory records. Please try again shortly.</p></div>`;
  }
 }
 function renderSaved(){zipRequest++;$("resultsEyebrow").textContent="SAVED";$("resultsTitle").textContent="Saved places";const items=[...saved].map(id=>known[id]).filter(Boolean);
