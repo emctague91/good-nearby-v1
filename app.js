@@ -127,7 +127,7 @@ async function renderTextPlaces(append=false){
   if(req===textRequest)$("placeCards").innerHTML=`<div class="card"><h3>Search is unavailable right now</h3><p class="desc">We couldn't load published directory records. Please try again shortly.</p></div>`;
  }
 }
-function renderSaved(){zipRequest++;$("resultsEyebrow").textContent="SAVED";$("resultsTitle").textContent="Saved places";const items=[...saved].map(id=>known[id]).filter(Boolean);
+function renderSaved(){zipRequest++;textRequest++;$("resultsEyebrow").textContent="SAVED";$("resultsTitle").textContent="Saved places";const items=[...saved].map(id=>known[id]).filter(Boolean);
  $("placeCards").innerHTML=items.map(({p,zip})=>placeCard(p,zip)).join("")||`<div class="card tier-empty"><h3>Nothing saved yet</h3><p class="desc">Tap ♡ on any place to keep it here.</p></div>`;bindCardButtons()}
 function bindCardButtons(){document.querySelectorAll("[data-save]").forEach(b=>b.onclick=()=>{const id=b.dataset.save;saved.has(id)?saved.delete(id):saved.add(id);renderPlaces();toast(saved.has(id)?"Saved to Good Nearby":"Removed from Saved")});document.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>toast("Added to your Dog Day 🐾"))}
 function tierHeading(title,note){return `<div class="tier-head"><p class="eyebrow">${esc(title)}</p><span>${esc(note)}</span></div>`}
