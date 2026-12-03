@@ -27,7 +27,7 @@ const chips=["All","Run","Walk","Explore","Eat","Shop","Care","Events","Help"];l
 const $=id=>document.getElementById(id);
 function renderChips(){$("categoryChips").innerHTML=chips.map(c=>`<button class="chip ${active===c?"active":""}" data-cat="${c}">${c==="All"?"✨ All":c}</button>`).join("");document.querySelectorAll(".chip").forEach(b=>b.onclick=()=>{active=b.dataset.cat;setView("home");renderChips();renderPlaces()})}
 // ZIP search: pulls published places from /api/places, ranked by distance from the ZIP centroid.
-const ZIP_RE=/^\d{5}$/;let zipRequest=0,zipCache={};
+const ZIP_RE=/^\d{5}$/;let zipRequest=0,zipCache={},textRequest=0,textOffset=0,textRows=[];
 const CHIP_CATEGORIES={Run:["DOG_AREA","PARK"],Walk:["WALK","TRAIL"],Explore:["PARK","TRAIL","OTHER"],Eat:["RESTAURANT","CAFE"],Shop:["SHOP"],Care:["VET","URGENT_CARE","EMERGENCY_CARE","GROOMING","TRAINING","BOARDING","DAYCARE"],Events:["EVENT_VENUE"],Help:["RESOURCE"]};
 const CATEGORY_ICONS={DOG_AREA:"🐕",PARK:"🌳",WALK:"🚶",TRAIL:"🌿",RESTAURANT:"🍔",CAFE:"☕",SHOP:"🛍️",VET:"🩺",URGENT_CARE:"🩺",EMERGENCY_CARE:"🚑",GROOMING:"✂️",TRAINING:"🎓",BOARDING:"🏠",DAYCARE:"🏠",RESOURCE:"🩵",EVENT_VENUE:"🧺",OTHER:"📍"};
 const ACCESS_LABELS={OFF_LEASH:"OFF-LEASH",LEASHED:"LEASHED",DOGS_ALLOWED:"DOGS ALLOWED",RESTRICTED:"RESTRICTED",NO_DOGS:"NO DOGS",SERVICE_ANIMALS_ONLY:"SERVICE ANIMALS ONLY",UNKNOWN:"DOG ACCESS UNKNOWN"};
@@ -103,12 +103,35 @@ function bindDetail(){document.querySelectorAll("[data-back]").forEach(b=>b.oncl
  $("placeDetail").querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>toast("Added to your Dog Day 🐾"))}
 function route(){const m=location.hash.match(/^#place\/(.+)$/);if(m)return renderDetail(decodeURIComponent(m[1]));detailRequest++;if(document.body.classList.contains("detail-open")){document.body.classList.remove("detail-open");renderPlaces()}}
 window.addEventListener("hashchange",route);
-function renderTextPlaces(){const q=query.toLowerCase();const filtered=places.filter(p=>(active==="All"||p.cat===active)&&(p.name+" "+p.area+" "+p.cat+" "+placeType(p).label+" "+p.desc).toLowerCase().includes(q));$("resultsTitle").textContent=q?`Results for “${query}”`:active==="All"?"Good stuff nearby":`${active} near you`;$("placeCards").innerHTML=filtered.map(p=>placeCard(p)).join("")||`<div class="card"><h3>No verified option yet</h3><p class="desc">Good Nearby would show nearby alternatives instead of padding the neighborhood with weak matches.</p></div>`;bindCardButtons()}
+async function renderTextPlaces(append=false){
+ const req=++textRequest,q=query.trim(),categories=CHIP_CATEGORIES[active];
+ const params=new URLSearchParams({limit:"50",offset:append?String(textOffset):"0"});
+ if(q)params.set("q",q.toLowerCase());
+ if(categories&&categories.length)params.set("categories",categories.join(","));
+ $("resultsTitle").textContent=q?\`Results for “\${query}”\`:active==="All"?"Good stuff nearby":\`\${active} near you\`;
+ if(!append){textOffset=0;textRows=[];$("placeCards").innerHTML=\`<div class="card"><h3>Finding published places…</h3><p class="desc">Searching the Good Nearby directory.</p></div>\`}
+ else {const more=$("loadMorePlaces");if(more){more.disabled=true;more.textContent="LOADING…"}}
+ try{
+  const r=await fetch(\`/api/places?\${params.toString()}\`),j=await r.json();
+  if(!r.ok)throw new Error(j.error||"Search failed");
+  if(req!==textRequest)return;
+  const next=(j.data||[]).map(p=>({...p,api:true}));
+  textRows=append?[...textRows,...next]:next;
+  textOffset=Number(j.meta?.offset??(append?textOffset:0))+next.length;
+  const hasMore=Boolean(j.meta?.has_more);
+  const empty=\`<div class="card"><h3>No published matches yet</h3><p class="desc">We don't have a published listing matching this search. Try another category or search term.</p></div>\`;
+  $("placeCards").innerHTML=(textRows.map(p=>placeCard(p)).join("")||empty)+(hasMore?\`<button id="loadMorePlaces" class="primary full">LOAD MORE PLACES</button>\`:"");
+  bindCardButtons();
+  const more=$("loadMorePlaces");if(more)more.onclick=()=>renderTextPlaces(true);
+ }catch(e){
+  if(req===textRequest)$("placeCards").innerHTML=\`<div class="card"><h3>Search is unavailable right now</h3><p class="desc">We couldn't load published directory records. Please try again shortly.</p></div>\`;
+ }
+}
 function renderSaved(){zipRequest++;$("resultsEyebrow").textContent="SAVED";$("resultsTitle").textContent="Saved places";const items=[...saved].map(id=>known[id]).filter(Boolean);
  $("placeCards").innerHTML=items.map(({p,zip})=>placeCard(p,zip)).join("")||`<div class="card tier-empty"><h3>Nothing saved yet</h3><p class="desc">Tap ♡ on any place to keep it here.</p></div>`;bindCardButtons()}
 function bindCardButtons(){document.querySelectorAll("[data-save]").forEach(b=>b.onclick=()=>{const id=b.dataset.save;saved.has(id)?saved.delete(id):saved.add(id);renderPlaces();toast(saved.has(id)?"Saved to Good Nearby":"Removed from Saved")});document.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>toast("Added to your Dog Day 🐾"))}
 function tierHeading(title,note){return `<div class="tier-head"><p class="eyebrow">${esc(title)}</p><span>${esc(note)}</span></div>`}
-async function renderZipPlaces(zip){const req=++zipRequest;$("resultsTitle").textContent=`Results for “${zip}”`;let json=zipCache.zip===zip?zipCache.json:null;
+async function renderZipPlaces(zip){textRequest++;const req=++zipRequest;$("resultsTitle").textContent=`Results for “${zip}”`;let json=zipCache.zip===zip?zipCache.json:null;
  if(!json){$("placeCards").innerHTML=`<div class="card"><h3>Finding dog-friendly places near ${zip}…</h3></div>`;
  try{const r=await fetch(`/api/places?zip=${zip}`);json=await r.json();if(!r.ok)throw new Error(json.error);zipCache={zip,json}}catch(e){if(req===zipRequest)$("placeCards").innerHTML=`<div class="card"><h3>Search is unavailable right now</h3><p class="desc">Please try again in a moment.</p></div>`;return}}
  if(req!==zipRequest)return;
