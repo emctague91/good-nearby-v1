@@ -13,10 +13,21 @@ export default async function handler(request) {
 
   try {
     const url = new URL(request.url);
-    const category = url.searchParams.get("category");
-    const neighborhood = url.searchParams.get("neighborhood");
-    const query = url.searchParams.get("q")?.trim().toLowerCase();
+    const category = url.searchParams.get("category")?.trim() || null;
+    const categoriesCsv = (url.searchParams.get("categories") || "")
+      .split(",").map((value) => value.trim()).filter((value) => /^[A-Z_]+$/.test(value)).join(",") || null;
+    const neighborhood = url.searchParams.get("neighborhood")?.trim() || null;
+    const query = url.searchParams.get("q")?.trim().toLowerCase() || null;
     const zip = url.searchParams.get("zip")?.trim();
+    const requestedLimit = Number(url.searchParams.get("limit") || (zip ? 250 : 50));
+    const maxLimit = zip ? 250 : 100;
+    const limit = Number.isInteger(requestedLimit) && requestedLimit > 0
+      ? Math.min(requestedLimit, maxLimit)
+      : (zip ? 250 : 50);
+    const requestedOffset = Number(url.searchParams.get("offset") || 0);
+    const offset = Number.isInteger(requestedOffset) && requestedOffset >= 0
+      ? Math.min(requestedOffset, 100000)
+      : 0;
 
     // Single published place for the detail page, including its source and verification fields.
     const id = url.searchParams.get("id")?.trim();
@@ -52,14 +63,16 @@ export default async function handler(request) {
       if (!zipRow) {
         return Response.json({
           data: [],
-          meta: { count: 0, zip, zip_found: false, message: "That ZIP code isn't in the Good Nearby service area yet." },
+          meta: { count: 0, zip, zip_found: false, limit, offset, has_more: false, message: "That ZIP code isn't in the Good Nearby service area yet." },
         });
       }
       center = { latitude: zipRow.latitude, longitude: zipRow.longitude };
     }
 
-    // Keep the public API restricted to records explicitly reviewed for publication.
-    const rows = await db.sql`
+    // Filter and paginate in Postgres before returning results. This prevents
+    // category/text searches from silently missing matches beyond an alphabetic
+    // first-page cap as the directory grows.
+    const rows = await db.sql\`
       SELECT
         p.id, p.name, p.category, p.subcategory, p.description,
         p.address, p.city, p.state, p.postal_code, p.managing_authority,
@@ -71,37 +84,35 @@ export default async function handler(request) {
       FROM places p
       LEFT JOIN neighborhoods n ON n.id = p.neighborhood_id
       WHERE p.published = TRUE
+        AND (\${category}::text IS NULL OR p.category = \${category})
+        AND (\${categoriesCsv}::text IS NULL OR p.category = ANY(string_to_array(\${categoriesCsv}, ',')))
+        AND (\${neighborhood}::text IS NULL OR n.name = \${neighborhood})
+        AND (
+          \${query}::text IS NULL
+          OR POSITION(
+            \${query} IN LOWER(CONCAT_WS(
+              ' ', p.name, p.category, p.subcategory, p.description,
+              p.address, n.name, array_to_string(p.experience_tags, ' ')
+            ))
+          ) > 0
+        )
       ORDER BY p.name
-      LIMIT 250
-    `;
+      LIMIT \${limit + 1} OFFSET \${offset}
+    \`;
 
-    const filtered = rows.filter((place) => {
-      if (category && place.category !== category) return false;
-      if (neighborhood && place.neighborhood !== neighborhood) return false;
-      if (query) {
-        const haystack = [
-          place.name,
-          place.category,
-          place.subcategory,
-          place.description,
-          place.address,
-          place.neighborhood,
-          ...(place.experience_tags || []),
-        ].filter(Boolean).join(" ").toLowerCase();
-        if (!haystack.includes(query)) return false;
-      }
-      return true;
-    });
-
+    const hasMore = rows.length > limit;
+    const pageRows = rows.slice(0, limit);
     // Only records reviewed as VERIFIED may be presented as verified dog access.
-    const withVerification = filtered.map((place) => ({ ...place, verified: place.access_confidence === "VERIFIED" }));
+    const withVerification = pageRows.map((place) => ({ ...place, verified: place.access_confidence === "VERIFIED" }));
     const data = center ? rankByZip(withVerification, zip, center) : withVerification;
 
     return Response.json({
       data,
       meta: {
         count: data.length,
-        limit: 250,
+        limit,
+        offset,
+        has_more: hasMore,
         ...(center && {
           zip,
           zip_found: true,
